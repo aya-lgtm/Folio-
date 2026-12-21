@@ -1,0 +1,5 @@
+{
+  "name": "Folio — Gestion de Librairie",
+  "description": "Application de gestion du stock, des achats fournisseurs et des ventes pour une librairie et papeterie (fournitures scolaires, cahiers, stylos, livres en DH).",
+  "requestFramePermissions": []
+}

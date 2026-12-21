@@ -1,0 +1,424 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'bookstoreName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'bookstoreName', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.bookstoreName is string && data.bookstoreName.size() >= 1 && data.bookstoreName.size() <= 120
+        && (!('email' in data) || (data.email is string && data.email.size() <= 200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookCategory(cat) {
+      return cat in [
+        'Cahiers & Blocs',
+        'Écriture & Stylos',
+        'Cartables & Trousses',
+        'Arts Plastiques & Dessin',
+        'Géométrie & Calcul',
+        'Classement & Bureau',
+        'Papeterie & Ramettes',
+        'Livres & Manuels',
+        'Jeux Éducatifs & Divers',
+        'Littérature',
+        'Essais & Documents',
+        'Jeunesse',
+        'BD & Manga',
+        'Scolaire & Universitaire',
+        'Beaux-Arts & Pratique',
+        'Policier & Imaginaire'
+      ];
+    }
+
+    function isValidBook(data) {
+      return data.keys().hasAll([
+          'ownerId', 'isbn', 'title', 'author',
+          'category', 'purchasePrice', 'salePrice', 'stockQty', 'minStock',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'isbn', 'title', 'author', 'publisher',
+          'category', 'purchasePrice', 'salePrice', 'stockQty', 'minStock',
+          'shelfLocation', 'imageUrl', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && data.isbn is string && data.isbn.size() >= 3 && data.isbn.size() <= 30 && data.isbn.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.author is string && data.author.size() >= 1 && data.author.size() <= 140
+        && (!('publisher' in data) || (data.publisher is string && data.publisher.size() <= 120))
+        && data.category is string && isValidBookCategory(data.category)
+        && data.purchasePrice is number && data.purchasePrice >= 0 && data.purchasePrice <= 100000
+        && data.salePrice is number && data.salePrice >= 0 && data.salePrice <= 100000
+        && data.stockQty is int && data.stockQty >= 0 && data.stockQty <= 1000000
+        && data.minStock is int && data.minStock >= 0 && data.minStock <= 100000
+        && (!('shelfLocation' in data) || (data.shelfLocation is string && data.shelfLocation.size() <= 60))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500 && (data.imageUrl == '' || data.imageUrl.matches('^https?://.*'))))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupplier(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'leadTimeDays', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'contactName', 'email', 'phone', 'leadTimeDays', 'notes', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && (!('contactName' in data) || (data.contactName is string && data.contactName.size() <= 120))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+        && data.leadTimeDays is int && data.leadTimeDays >= 0 && data.leadTimeDays <= 365
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPurchase(data) {
+      return data.keys().hasAll([
+          'ownerId', 'orderNumber', 'supplierId', 'supplierName',
+          'status', 'itemCount', 'totalAmount', 'itemsSummary',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'orderNumber', 'supplierId', 'supplierName',
+          'status', 'itemCount', 'totalAmount', 'itemsSummary', 'notes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && data.orderNumber is string && data.orderNumber.size() >= 3 && data.orderNumber.size() <= 40 && isValidId(data.orderNumber)
+        && data.supplierId is string && isValidId(data.supplierId)
+        && data.supplierName is string && data.supplierName.size() >= 1 && data.supplierName.size() <= 140
+        && data.status in ['ordered', 'received', 'cancelled']
+        && data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 10000
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 10000000
+        && data.itemsSummary is string && data.itemsSummary.size() >= 1 && data.itemsSummary.size() <= 240
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPurchaseItem(data, purchaseId) {
+      return data.keys().hasAll([
+          'ownerId', 'purchaseId', 'bookId', 'bookTitle',
+          'isbn', 'quantity', 'unitCost', 'lineTotal'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'purchaseId', 'bookId', 'bookTitle',
+          'isbn', 'quantity', 'unitCost', 'lineTotal'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && data.purchaseId is string && data.purchaseId == purchaseId && isValidId(data.purchaseId)
+        && data.bookId is string && isValidId(data.bookId)
+        && data.bookTitle is string && data.bookTitle.size() >= 1 && data.bookTitle.size() <= 200
+        && data.isbn is string && data.isbn.size() >= 3 && data.isbn.size() <= 30
+        && data.quantity is int && data.quantity >= 1 && data.quantity <= 10000
+        && data.unitCost is number && data.unitCost >= 0 && data.unitCost <= 100000
+        && data.lineTotal is number && data.lineTotal >= 0 && data.lineTotal <= 10000000;
+    }
+
+    function isValidSale(data) {
+      return data.keys().hasAll([
+          'ownerId', 'receiptNumber', 'customerName', 'paymentMethod',
+          'discountPercent', 'itemCount', 'totalAmount', 'totalCost',
+          'itemsSummary', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'receiptNumber', 'customerName', 'paymentMethod',
+          'discountPercent', 'itemCount', 'totalAmount', 'totalCost',
+          'itemsSummary', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && data.receiptNumber is string && data.receiptNumber.size() >= 3 && data.receiptNumber.size() <= 40 && isValidId(data.receiptNumber)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && data.paymentMethod in ['Carte bancaire', 'Espèces', 'Chèque', 'Virement']
+        && data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 100
+        && data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 10000
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 10000000
+        && data.totalCost is number && data.totalCost >= 0 && data.totalCost <= 10000000
+        && data.itemsSummary is string && data.itemsSummary.size() >= 1 && data.itemsSummary.size() <= 240
+        && data.status in ['completed', 'refunded']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSaleItem(data, saleId) {
+      return data.keys().hasAll([
+          'ownerId', 'saleId', 'bookId', 'bookTitle',
+          'isbn', 'quantity', 'unitPrice', 'unitCost', 'lineTotal'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'saleId', 'bookId', 'bookTitle',
+          'isbn', 'quantity', 'unitPrice', 'unitCost', 'lineTotal'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && data.saleId is string && data.saleId == saleId && isValidId(data.saleId)
+        && data.bookId is string && isValidId(data.bookId)
+        && data.bookTitle is string && data.bookTitle.size() >= 1 && data.bookTitle.size() <= 200
+        && data.isbn is string && data.isbn.size() >= 3 && data.isbn.size() <= 30
+        && data.quantity is int && data.quantity >= 1 && data.quantity <= 10000
+        && data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 100000
+        && data.unitCost is number && data.unitCost >= 0 && data.unitCost <= 100000
+        && data.lineTotal is number && data.lineTotal >= 0 && data.lineTotal <= 10000000;
+    }
+
+    function isValidStockMovement(data) {
+      return data.keys().hasAll([
+          'ownerId', 'bookId', 'bookTitle', 'type',
+          'quantityDelta', 'stockAfter', 'reference', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'bookId', 'bookTitle', 'type',
+          'quantityDelta', 'stockAfter', 'reference', 'reason', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && data.bookId is string && isValidId(data.bookId)
+        && data.bookTitle is string && data.bookTitle.size() >= 1 && data.bookTitle.size() <= 200
+        && data.type in ['purchase', 'sale', 'adjustment']
+        && data.quantityDelta is int && data.quantityDelta >= -100000 && data.quantityDelta <= 100000 && data.quantityDelta != 0
+        && data.stockAfter is int && data.stockAfter >= 0 && data.stockAfter <= 1000000
+        && data.reference is string && data.reference.size() >= 1 && data.reference.size() <= 80
+        && (!('reason' in data) || (data.reason is string && data.reason.size() <= 200))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBookPhoto(data, bookId) {
+      return data.keys().hasAll(['ownerId', 'bookId', 'dataUrl', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'bookId', 'dataUrl', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && data.bookId is string && data.bookId == bookId && isValidId(data.bookId)
+        && data.dataUrl is string
+        && data.dataUrl.size() >= 20
+        && data.dataUrl.size() <= 45000
+        && data.dataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        && data.updatedAt is timestamp;
+    }
+
+    // 4. Collection Rules
+
+    // User Profiles (PII Strictly Isolated to Owner)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bookstoreName', 'email', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Books Inventory
+    match /books/{bookId} {
+      allow get: if isSignedIn() && isValidId(bookId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(bookId)
+        && isValidBook(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(bookId)
+        && isValidBook(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Edit book metadata & pricing
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'isbn', 'title', 'author', 'publisher', 'category',
+            'purchasePrice', 'salePrice', 'minStock', 'shelfLocation', 'imageUrl', 'updatedAt'
+          ])
+          ||
+          // Action 2: Atomic stock update from sale, purchase receipt, or manual adjustment
+          incoming().diff(existing()).affectedKeys().hasOnly(['stockQty', 'updatedAt'])
+          ||
+          // Action 3: Atomic stock update with unit purchase price update on reception
+          incoming().diff(existing()).affectedKeys().hasOnly(['stockQty', 'purchasePrice', 'updatedAt'])
+        );
+      allow delete: if isSignedIn() && isValidId(bookId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Article Compressed Thumbnails
+    match /bookPhotos/{bookId} {
+      allow get: if isSignedIn() && isValidId(bookId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(bookId)
+        && isValidBookPhoto(incoming(), bookId)
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/books/$(bookId))
+        && getAfter(/databases/$(database)/documents/books/$(bookId)).data.ownerId == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(bookId)
+        && isValidBookPhoto(incoming(), bookId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().bookId == existing().bookId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['dataUrl', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(bookId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Suppliers Directory
+    match /suppliers/{supplierId} {
+      allow get: if isSignedIn() && isValidId(supplierId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(supplierId)
+        && isValidSupplier(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(supplierId)
+        && isValidSupplier(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'contactName', 'email', 'phone', 'leadTimeDays', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(supplierId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Purchase Orders & Subcollection Items
+    match /purchases/{purchaseId} {
+      allow get: if isSignedIn() && isValidId(purchaseId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(purchaseId)
+        && isValidPurchase(incoming())
+        && incoming().status in ['ordered', 'received']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/suppliers/$(incoming().supplierId))
+        && getAfter(/databases/$(database)/documents/suppliers/$(incoming().supplierId)).data.ownerId == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(purchaseId)
+        && isValidPurchase(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().orderNumber == existing().orderNumber
+        && incoming().supplierId == existing().supplierId
+        && incoming().updatedAt == request.time
+        && existing().status == 'ordered'
+        && incoming().status in ['received', 'cancelled']
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if false;
+
+      match /items/{itemId} {
+        allow get: if isSignedIn()
+          && isValidId(purchaseId)
+          && isValidId(itemId)
+          && existing().ownerId == request.auth.uid
+          && get(/databases/$(database)/documents/purchases/$(purchaseId)).data.ownerId == request.auth.uid;
+        allow list: if isSignedIn()
+          && existing().ownerId == request.auth.uid
+          && get(/databases/$(database)/documents/purchases/$(purchaseId)).data.ownerId == request.auth.uid;
+        allow create: if isSignedIn()
+          && isValidId(purchaseId)
+          && isValidId(itemId)
+          && isValidPurchaseItem(incoming(), purchaseId)
+          && existsAfter(/databases/$(database)/documents/purchases/$(purchaseId))
+          && getAfter(/databases/$(database)/documents/purchases/$(purchaseId)).data.ownerId == request.auth.uid
+          && existsAfter(/databases/$(database)/documents/books/$(incoming().bookId))
+          && getAfter(/databases/$(database)/documents/books/$(incoming().bookId)).data.ownerId == request.auth.uid;
+        allow update, delete: if false;
+      }
+    }
+
+    // Sales Receipts & Subcollection Items
+    match /sales/{saleId} {
+      allow get: if isSignedIn() && isValidId(saleId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(saleId)
+        && isValidSale(incoming())
+        && incoming().status == 'completed'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(saleId)
+        && isValidSale(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().receiptNumber == existing().receiptNumber
+        && incoming().updatedAt == request.time
+        && existing().status == 'completed'
+        && incoming().status == 'refunded'
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if false;
+
+      match /items/{itemId} {
+        allow get: if isSignedIn()
+          && isValidId(saleId)
+          && isValidId(itemId)
+          && existing().ownerId == request.auth.uid
+          && get(/databases/$(database)/documents/sales/$(saleId)).data.ownerId == request.auth.uid;
+        allow list: if isSignedIn()
+          && existing().ownerId == request.auth.uid
+          && get(/databases/$(database)/documents/sales/$(saleId)).data.ownerId == request.auth.uid;
+        allow create: if isSignedIn()
+          && isValidId(saleId)
+          && isValidSaleItem(incoming(), saleId)
+          && existsAfter(/databases/$(database)/documents/sales/$(saleId))
+          && getAfter(/databases/$(database)/documents/sales/$(saleId)).data.ownerId == request.auth.uid
+          && existsAfter(/databases/$(database)/documents/books/$(incoming().bookId))
+          && getAfter(/databases/$(database)/documents/books/$(incoming().bookId)).data.ownerId == request.auth.uid;
+        allow update, delete: if false;
+      }
+    }
+
+    // Immutable Stock Movement Audit Log
+    match /stockMovements/{movementId} {
+      allow get: if isSignedIn() && isValidId(movementId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(movementId)
+        && isValidStockMovement(incoming())
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/books/$(incoming().bookId))
+        && getAfter(/databases/$(database)/documents/books/$(incoming().bookId)).data.ownerId == request.auth.uid;
+      allow update, delete: if false;
+    }
+  }
+}
