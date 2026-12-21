@@ -27,6 +27,8 @@ import {
   Book,
   BookInput,
   FIELD_LIMITS,
+  PACK_LABELS,
+  PackLabel,
   PaymentMethod,
   PurchaseCartLine,
   PurchaseItem,
@@ -38,6 +40,18 @@ import {
   SupplierInput,
   UserProfile,
 } from '../types/bookstore';
+
+function normalizePack(input: { packLabel?: PackLabel; unitsPerPack?: number }): {
+  packLabel: PackLabel;
+  unitsPerPack: number;
+} {
+  const label: PackLabel = PACK_LABELS.includes(input.packLabel as PackLabel)
+    ? (input.packLabel as PackLabel)
+    : 'Unité';
+  if (label === 'Unité') return { packLabel: 'Unité', unitsPerPack: 1 };
+  const units = Math.min(100000, Math.max(1, Math.round(Number(input.unitsPerPack) || 1)));
+  return { packLabel: label, unitsPerPack: units };
+}
 
 export async function ensureUserProfile(user: User): Promise<UserProfile | null> {
   const path = `users/${user.uid}`;
@@ -109,6 +123,7 @@ export async function createBook(uid: string, input: BookInput): Promise<string>
       stockQty: initialStock,
       minStock,
       shelfLocation: truncateString(input.shelfLocation || '', FIELD_LIMITS.shelfLocationMax),
+      ...normalizePack(input),
       imageUrl: cleanImageUrl,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -179,6 +194,7 @@ export async function updateBook(
       salePrice: roundMoney(Math.max(0, input.salePrice)),
       minStock: Math.max(0, Math.round(input.minStock)),
       shelfLocation: truncateString(input.shelfLocation || '', FIELD_LIMITS.shelfLocationMax),
+      ...normalizePack(input),
       imageUrl: cleanImageUrl,
       updatedAt: serverTimestamp(),
     });

@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Download,
+  Package,
   Pencil,
   Plus,
   Search,
@@ -17,6 +18,8 @@ import {
   BookCategory,
   BookInput,
   FIELD_LIMITS,
+  PACK_LABELS,
+  PackLabel,
 } from '../types/bookstore';
 import { exportToCsv, formatCurrency, formatInt, sanitizeIsbn } from '../lib/formatters';
 import {
@@ -44,6 +47,15 @@ interface InventoryViewProps {
 
 type StockFilter = 'all' | 'ok' | 'low' | 'out';
 
+function packWord(label?: PackLabel): string {
+  return (label || 'Unité').toLowerCase();
+}
+
+function packBreakdown(stock: number, unitsPerPack?: number) {
+  const n = unitsPerPack && unitsPerPack > 1 ? unitsPerPack : 1;
+  return { n, packs: Math.floor(stock / n), loose: stock % n };
+}
+
 const EMPTY_BOOK_FORM: BookInput = {
   isbn: '',
   title: '',
@@ -55,6 +67,8 @@ const EMPTY_BOOK_FORM: BookInput = {
   stockQty: 10,
   minStock: 5,
   shelfLocation: '',
+  packLabel: 'Unité',
+  unitsPerPack: 1,
   imageUrl: '',
   photoData: '',
 };
@@ -78,6 +92,8 @@ export function InventoryView({
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [photoProcessing, setPhotoProcessing] = useState(false);
+  const [packCount, setPackCount] = useState(0);
+  const [looseCount, setLooseCount] = useState(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [previewPhoto, setPreviewPhoto] = useState<{ title: string; src: string } | null>(null);
@@ -97,6 +113,8 @@ export function InventoryView({
     setLastSignal(openCreateModalSignal);
     setEditingBook(null);
     setFormState(EMPTY_BOOK_FORM);
+    setPackCount(0);
+    setLooseCount(0);
     setFormError(null);
     setFormOpen(true);
   }
@@ -121,6 +139,8 @@ export function InventoryView({
   function openAddModal() {
     setEditingBook(null);
     setFormState(EMPTY_BOOK_FORM);
+    setPackCount(0);
+    setLooseCount(0);
     setFormError(null);
     setFormOpen(true);
   }
@@ -138,11 +158,49 @@ export function InventoryView({
       stockQty: book.stockQty,
       minStock: book.minStock,
       shelfLocation: book.shelfLocation || '',
+      packLabel: book.packLabel || 'Unité',
+      unitsPerPack: book.unitsPerPack || 1,
       imageUrl: book.imageUrl || '',
       photoData: bookPhotos[book.id] || '',
     });
     setFormError(null);
     setFormOpen(true);
+  }
+
+  function changePackLabel(label: PackLabel) {
+    const isUnit = label === 'Unité';
+    const upp = isUnit ? 1 : formState.unitsPerPack && formState.unitsPerPack > 1 ? formState.unitsPerPack : 12;
+    const packs = isUnit ? 0 : packCount || 1;
+    const loose = isUnit ? 0 : looseCount;
+    setPackCount(packs);
+    setLooseCount(loose);
+    setFormState((prev) => ({
+      ...prev,
+      packLabel: label,
+      unitsPerPack: upp,
+      ...(editingBook || isUnit ? {} : { stockQty: packs * upp + loose }),
+    }));
+  }
+
+  function changeUnitsPerPack(value: number) {
+    const upp = Math.max(1, value || 1);
+    setFormState((prev) => ({
+      ...prev,
+      unitsPerPack: upp,
+      ...(editingBook ? {} : { stockQty: packCount * upp + looseCount }),
+    }));
+  }
+
+  function changePackCount(value: number) {
+    const n = Math.max(0, value || 0);
+    setPackCount(n);
+    setFormState((prev) => ({ ...prev, stockQty: n * (prev.unitsPerPack || 1) + looseCount }));
+  }
+
+  function changeLooseCount(value: number) {
+    const n = Math.max(0, value || 0);
+    setLooseCount(n);
+    setFormState((prev) => ({ ...prev, stockQty: packCount * (prev.unitsPerPack || 1) + n }));
   }
 
   async function handlePhotoFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -176,6 +234,10 @@ export function InventoryView({
       setFormError('La désignation et la marque / auteur sont obligatoires.');
       return;
     }
+    if (formState.packLabel && formState.packLabel !== 'Unité' && (formState.unitsPerPack || 0) < 2) {
+      setFormError(`Indiquez combien d’unités contient chaque ${packWord(formState.packLabel)} (minimum 2).`);
+      return;
+    }
     if (!formState.photoData && formState.imageUrl && !isValidExternalImageUrl(formState.imageUrl)) {
       setFormError('L’URL de la photo doit commencer par https:// ou http://.');
       return;
@@ -194,6 +256,8 @@ export function InventoryView({
           salePrice: Number(formState.salePrice) || 0,
           minStock: Number(formState.minStock) || 0,
           shelfLocation: formState.shelfLocation,
+          packLabel: formState.packLabel,
+          unitsPerPack: formState.unitsPerPack,
           imageUrl: formState.imageUrl,
           photoData: formState.photoData,
         });
@@ -248,7 +312,7 @@ export function InventoryView({
   function handleExportCsv() {
     exportToCsv(
       'catalogue-librairie-papeterie.csv',
-      ['Code / ISBN', 'Désignation', 'Marque / Auteur', 'Rayon', 'Emplacement', 'Prix Achat (DH)', 'Prix Vente (DH)', 'Stock', 'Seuil Min'],
+      ['Code / ISBN', 'Désignation', 'Marque / Auteur', 'Rayon', 'Emplacement', 'Prix Achat (DH)', 'Prix Vente (DH)', 'Stock (unités)', 'Conditionnement', 'Unités par colis', 'Colis complets', 'Seuil Min'],
       filteredBooks.map((b) => [
         b.isbn,
         b.title,
@@ -258,6 +322,9 @@ export function InventoryView({
         b.purchasePrice.toFixed(2),
         b.salePrice.toFixed(2),
         b.stockQty,
+        b.packLabel || 'Unité',
+        b.unitsPerPack || 1,
+        packBreakdown(b.stockQty, b.unitsPerPack).packs,
         b.minStock,
       ])
     );
@@ -460,6 +527,16 @@ export function InventoryView({
                         <p className={`text-xs font-mono tabular-nums font-semibold ${statusColor}`}>
                           {book.stockQty} · {statusLabel}
                         </p>
+                        {(book.unitsPerPack || 1) > 1 && (() => {
+                          const { packs, loose } = packBreakdown(book.stockQty, book.unitsPerPack);
+                          const w = packWord(book.packLabel);
+                          return (
+                            <p className="text-[11px] font-medium text-blue-700 whitespace-nowrap">
+                              {packs} {w}{packs > 1 ? 's' : ''}
+                              {loose > 0 ? ` + ${loose} u.` : ''} · {book.unitsPerPack} u./{w}
+                            </p>
+                          );
+                        })()}
                         <p className="text-[11px] font-mono tabular-nums text-slate-400">
                           Min. {book.minStock}
                         </p>
@@ -734,7 +811,7 @@ export function InventoryView({
                 {!editingBook && (
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Stock initial
+                      Stock initial (unités)
                     </label>
                     <input
                       type="number"
@@ -742,6 +819,7 @@ export function InventoryView({
                       step="1"
                       required
                       value={formState.stockQty}
+                      readOnly={formState.packLabel !== 'Unité'}
                       onChange={(e) =>
                         setFormState({ ...formState, stockQty: parseInt(e.target.value, 10) || 0 })
                       }
@@ -765,6 +843,94 @@ export function InventoryView({
                     className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-700"
                   />
                 </div>
+              </div>
+
+              <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-4 space-y-3">
+                <div className="flex items-center gap-2">
+                  <Package className="w-4 h-4 text-slate-600" />
+                  <p className="text-xs font-semibold text-slate-800">
+                    Conditionnement (cartons, boîtes…)
+                  </p>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Pour les articles achetés en carton ou en boîte (stylos, crayons…). Le stock reste
+                  compté en unités, les ventes continuent à l’unité.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Acheté par
+                    </label>
+                    <select
+                      value={formState.packLabel || 'Unité'}
+                      onChange={(e) => changePackLabel(e.target.value as PackLabel)}
+                      className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-700"
+                    >
+                      {PACK_LABELS.map((label) => (
+                        <option key={label} value={label}>
+                          {label === 'Unité' ? 'Unité (pas de colis)' : label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {formState.packLabel && formState.packLabel !== 'Unité' && (
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Unités par {packWord(formState.packLabel)}
+                      </label>
+                      <input
+                        type="number"
+                        min="2"
+                        step="1"
+                        required
+                        value={formState.unitsPerPack || ''}
+                        onChange={(e) => changeUnitsPerPack(parseInt(e.target.value, 10))}
+                        placeholder="Ex. 12"
+                        className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-700"
+                      />
+                    </div>
+                  )}
+                  {!editingBook && formState.packLabel && formState.packLabel !== 'Unité' && (
+                    <>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Nombre de {packWord(formState.packLabel)}s en stock
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={packCount}
+                          onChange={(e) => changePackCount(parseInt(e.target.value, 10))}
+                          className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-700"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Unités en vrac (hors {packWord(formState.packLabel)})
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={looseCount}
+                          onChange={(e) => changeLooseCount(parseInt(e.target.value, 10))}
+                          className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-700"
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
+                {formState.packLabel && formState.packLabel !== 'Unité' && (formState.unitsPerPack || 0) > 1 && (() => {
+                  const { packs, loose } = packBreakdown(formState.stockQty, formState.unitsPerPack);
+                  const w = packWord(formState.packLabel);
+                  return (
+                    <p className="text-xs font-medium text-blue-700">
+                      Stock : {formState.stockQty} unités = {packs} {w}{packs > 1 ? 's' : ''}
+                      {loose > 0 ? ` + ${loose} unité${loose > 1 ? 's' : ''}` : ''}
+                    </p>
+                  );
+                })()}
               </div>
 
               <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-3">

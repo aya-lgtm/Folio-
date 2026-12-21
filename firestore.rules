@@ -70,7 +70,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'isbn', 'title', 'author', 'publisher',
           'category', 'purchasePrice', 'salePrice', 'stockQty', 'minStock',
-          'shelfLocation', 'imageUrl', 'createdAt', 'updatedAt'
+          'shelfLocation', 'packLabel', 'unitsPerPack', 'imageUrl', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
         && data.isbn is string && data.isbn.size() >= 3 && data.isbn.size() <= 30 && data.isbn.matches('^[a-zA-Z0-9_\\-]+$')
@@ -83,6 +83,8 @@ service cloud.firestore {
         && data.stockQty is int && data.stockQty >= 0 && data.stockQty <= 1000000
         && data.minStock is int && data.minStock >= 0 && data.minStock <= 100000
         && (!('shelfLocation' in data) || (data.shelfLocation is string && data.shelfLocation.size() <= 60))
+        && (!('packLabel' in data) || data.packLabel in ['Unité', 'Carton', 'Boîte', 'Paquet'])
+        && (!('unitsPerPack' in data) || (data.unitsPerPack is int && data.unitsPerPack >= 1 && data.unitsPerPack <= 100000))
         && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500 && (data.imageUrl == '' || data.imageUrl.matches('^https?://.*'))))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -263,7 +265,7 @@ service cloud.firestore {
           // Action 1: Edit book metadata & pricing
           incoming().diff(existing()).affectedKeys().hasOnly([
             'isbn', 'title', 'author', 'publisher', 'category',
-            'purchasePrice', 'salePrice', 'minStock', 'shelfLocation', 'imageUrl', 'updatedAt'
+            'purchasePrice', 'salePrice', 'minStock', 'shelfLocation', 'packLabel', 'unitsPerPack', 'imageUrl', 'updatedAt'
           ])
           ||
           // Action 2: Atomic stock update from sale, purchase receipt, or manual adjustment

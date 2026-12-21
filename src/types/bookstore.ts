@@ -21,6 +21,9 @@ export const BOOK_CATEGORIES = [
 
 export type BookCategory = (typeof BOOK_CATEGORIES)[number];
 
+export const PACK_LABELS = ['Unité', 'Carton', 'Boîte', 'Paquet'] as const;
+export type PackLabel = (typeof PACK_LABELS)[number];
+
 export const PAYMENT_METHODS = [
   'Carte bancaire',
   'Espèces',
@@ -78,6 +81,8 @@ export interface Book {
   stockQty: number;
   minStock: number;
   shelfLocation: string;
+  packLabel?: PackLabel;
+  unitsPerPack?: number;
   imageUrl?: string;
   createdAt: Timestamp;
   updatedAt: Timestamp;
@@ -94,6 +99,8 @@ export interface BookInput {
   stockQty: number;
   minStock: number;
   shelfLocation: string;
+  packLabel?: PackLabel;
+  unitsPerPack?: number;
   imageUrl?: string;
   photoData?: string;
 }
