@@ -68,8 +68,10 @@ export function DashboardView({
 
     const lowStockBooks = books
       .filter((b) => b.stockQty <= b.minStock)
-      .sort((a, b) => a.stockQty - b.stockQty);
-    const outOfStockCount = books.filter((b) => b.stockQty === 0).length;
+      .sort((a, b) => a.stockQty - b.stockQty || a.title.localeCompare(b.title, 'fr'));
+    const outOfStockBooks = lowStockBooks.filter((b) => b.stockQty === 0);
+    const nearOutBooks = lowStockBooks.filter((b) => b.stockQty > 0);
+    const outOfStockCount = outOfStockBooks.length;
 
     return {
       totalUnits,
@@ -83,6 +85,8 @@ export function DashboardView({
       pendingPurchasesCount: pendingPurchases.length,
       pendingPurchasesAmount,
       lowStockBooks,
+      outOfStockBooks,
+      nearOutBooks,
       outOfStockCount,
     };
   }, [books, purchases, sales]);
@@ -247,6 +251,88 @@ export function DashboardView({
           </button>
         </div>
       </div>
+
+      {/* Alerte stock : ruptures en premier, puis articles proches de la rupture */}
+      {metrics.lowStockBooks.length > 0 && (
+        <section
+          role="alert"
+          className={`rounded-xl border overflow-hidden ${
+            metrics.outOfStockBooks.length > 0
+              ? 'border-red-200 bg-red-50'
+              : 'border-amber-200 bg-amber-50'
+          }`}
+        >
+          <div className="px-5 py-3 flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-2">
+              <AlertTriangle
+                className={`w-4 h-4 shrink-0 ${
+                  metrics.outOfStockBooks.length > 0 ? 'text-red-700' : 'text-amber-700'
+                }`}
+              />
+              <h2 className="text-sm font-semibold text-slate-900">
+                Alerte stock :{' '}
+                {metrics.outOfStockBooks.length > 0 && (
+                  <span className="text-red-700">
+                    {metrics.outOfStockBooks.length} en rupture
+                  </span>
+                )}
+                {metrics.outOfStockBooks.length > 0 && metrics.nearOutBooks.length > 0 && ' · '}
+                {metrics.nearOutBooks.length > 0 && (
+                  <span className="text-amber-700">
+                    {metrics.nearOutBooks.length} proche{metrics.nearOutBooks.length > 1 ? 's' : ''} de la rupture
+                  </span>
+                )}
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('inventory')}
+              className="text-xs font-medium text-blue-700 hover:underline cursor-pointer whitespace-nowrap"
+            >
+              Voir le catalogue
+            </button>
+          </div>
+          <div className="bg-white/70 border-t border-slate-200 divide-y divide-slate-200 max-h-72 overflow-y-auto">
+            {[...metrics.outOfStockBooks, ...metrics.nearOutBooks].map((book) => {
+              const out = book.stockQty === 0;
+              return (
+                <div
+                  key={book.id}
+                  className="px-5 py-2.5 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`shrink-0 px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                        out ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {out ? 'RUPTURE' : 'PROCHE'}
+                    </span>
+                    <p className="text-sm font-medium text-slate-900 truncate">{book.title}</p>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <p
+                      className={`text-xs font-mono tabular-nums font-semibold ${
+                        out ? 'text-red-700' : 'text-amber-700'
+                      }`}
+                    >
+                      {out ? '0 en stock' : `${book.stockQty} restant${book.stockQty > 1 ? 's' : ''}`}
+                      <span className="text-slate-400 font-normal"> · seuil {book.minStock}</span>
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => onQuickRestock(book)}
+                      className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      Commander
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* 4-column KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
