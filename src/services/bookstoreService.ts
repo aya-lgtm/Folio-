@@ -105,6 +105,10 @@ export async function createBook(uid: string, input: BookInput): Promise<string>
     throw new Error('Le format ou la taille de la photo importée est invalide.');
   }
 
+  if (Math.round(input.salePrice * 100) < Math.round(input.purchasePrice * 100)) {
+    throw new Error('Le prix de vente ne peut pas être inférieur au prix d’achat.');
+  }
+
   const initialStock = Math.max(0, Math.round(input.stockQty));
   const minStock = Math.max(0, Math.round(input.minStock));
 
@@ -169,6 +173,9 @@ export async function updateBook(
   const cleanIsbn = sanitizeIsbn(input.isbn);
   if (cleanIsbn.length < FIELD_LIMITS.isbnMin) {
     throw new Error('Le code article / ISBN doit contenir au moins 3 caractères valides.');
+  }
+  if (Math.round(input.salePrice * 100) < Math.round(input.purchasePrice * 100)) {
+    throw new Error('Le prix de vente ne peut pas être inférieur au prix d’achat.');
   }
   const cleanPhotoData = (input.photoData || '').trim();
   const cleanImageUrl = cleanPhotoData ? '' : (input.imageUrl || '').trim();

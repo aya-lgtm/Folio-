@@ -234,6 +234,14 @@ export function InventoryView({
       setFormError('La désignation et la marque / auteur sont obligatoires.');
       return;
     }
+    const buy = Math.round((Number(formState.purchasePrice) || 0) * 100);
+    const sell = Math.round((Number(formState.salePrice) || 0) * 100);
+    if (sell < buy) {
+      setFormError(
+        `Le prix de vente (${formatCurrency(sell / 100)}) ne peut pas être inférieur au prix d’achat (${formatCurrency(buy / 100)}).`
+      );
+      return;
+    }
     if (formState.packLabel && formState.packLabel !== 'Unité' && (formState.unitsPerPack || 0) < 2) {
       setFormError(`Indiquez combien d’unités contient chaque ${packWord(formState.packLabel)} (minimum 2).`);
       return;
@@ -805,8 +813,18 @@ export function InventoryView({
                     onChange={(e) =>
                       setFormState({ ...formState, salePrice: parseFloat(e.target.value) || 0 })
                     }
-                    className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-700"
+                    aria-invalid={Number(formState.salePrice) < Number(formState.purchasePrice)}
+                    className={`w-full px-3 py-2 text-sm font-mono tabular-nums bg-slate-50 border rounded-lg focus:outline-none ${
+                      Number(formState.salePrice) < Number(formState.purchasePrice)
+                        ? 'border-red-400 focus:border-red-600'
+                        : 'border-slate-200 focus:border-blue-700'
+                    }`}
                   />
+                  {Number(formState.salePrice) < Number(formState.purchasePrice) && (
+                    <p className="mt-1 text-[11px] font-medium text-red-600">
+                      Inférieur au prix d&apos;achat
+                    </p>
+                  )}
                 </div>
                 {!editingBook && (
                   <div>
