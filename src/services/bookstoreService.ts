@@ -167,7 +167,8 @@ export async function createBook(uid: string, input: BookInput): Promise<string>
 export async function updateBook(
   uid: string,
   bookId: string,
-  input: Omit<BookInput, 'stockQty'>
+  input: Omit<BookInput, 'stockQty'>,
+  hadPhoto = false
 ): Promise<void> {
   const path = `books/${bookId}`;
   const cleanIsbn = sanitizeIsbn(input.isbn);
@@ -188,7 +189,6 @@ export async function updateBook(
 
   try {
     const photoRef = doc(db, 'bookPhotos', bookId);
-    const existingPhotoSnap = cleanPhotoData ? null : await getDoc(photoRef);
     const batch = writeBatch(db);
 
     batch.update(doc(db, 'books', bookId), {
@@ -213,7 +213,7 @@ export async function updateBook(
         dataUrl: cleanPhotoData,
         updatedAt: serverTimestamp(),
       });
-    } else if (existingPhotoSnap?.exists()) {
+    } else if (hadPhoto) {
       batch.delete(photoRef);
     }
 
@@ -223,12 +223,12 @@ export async function updateBook(
   }
 }
 
-export async function deleteBook(bookId: string): Promise<void> {
+export async function deleteBook(bookId: string, hasPhoto = false): Promise<void> {
   const path = `books/${bookId}`;
   try {
     const photoRef = doc(db, 'bookPhotos', bookId);
-    const photoSnap = await getDoc(photoRef);
-    if (photoSnap.exists()) {
+    // On ne lit pas la photo : les règles refusent la lecture d'un document inexistant.
+    if (hasPhoto) {
       const batch = writeBatch(db);
       batch.delete(doc(db, 'books', bookId));
       batch.delete(photoRef);

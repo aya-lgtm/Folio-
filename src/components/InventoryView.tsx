@@ -106,6 +106,7 @@ export function InventoryView({
 
   const [deleteTarget, setDeleteTarget] = useState<Book | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Sync top bar CTA trigger
   const [lastSignal, setLastSignal] = useState(openCreateModalSignal);
@@ -268,7 +269,7 @@ export function InventoryView({
           unitsPerPack: formState.unitsPerPack,
           imageUrl: formState.imageUrl,
           photoData: formState.photoData,
-        });
+        }, Boolean(bookPhotos[editingBook.id]));
       } else {
         await createBook(uid, {
           ...formState,
@@ -309,9 +310,14 @@ export function InventoryView({
   async function handleConfirmDelete() {
     if (!deleteTarget) return;
     setDeleting(true);
+    setDeleteError(null);
     try {
-      await deleteBook(deleteTarget.id);
+      await deleteBook(deleteTarget.id, Boolean(bookPhotos[deleteTarget.id]));
       setDeleteTarget(null);
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error ? err.message : 'La suppression a échoué. Veuillez réessayer.'
+      );
     } finally {
       setDeleting(false);
     }
@@ -591,7 +597,10 @@ export function InventoryView({
                           </button>
                           <button
                             type="button"
-                            onClick={() => setDeleteTarget(book)}
+                            onClick={() => {
+                              setDeleteError(null);
+                              setDeleteTarget(book);
+                            }}
                             title="Supprimer"
                             className="p-1.5 text-slate-500 hover:text-red-700 hover:bg-red-50 rounded-md cursor-pointer"
                           >
@@ -1065,6 +1074,11 @@ export function InventoryView({
               Vous allez retirer <span className="font-semibold">{deleteTarget.title}</span> du
               catalogue actif. L&apos;historique des ventes et mouvements passés reste conservé.
             </p>
+            {deleteError && (
+              <p className="mb-4 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 break-words">
+                {deleteError}
+              </p>
+            )}
             <div className="flex items-center justify-end gap-3">
               <button
                 type="button"
