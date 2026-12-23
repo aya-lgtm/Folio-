@@ -311,6 +311,35 @@ export async function createSupplier(uid: string, input: SupplierInput): Promise
   }
 }
 
+const STORE_SUPPLIER_NAME = 'Achat en magasin';
+
+/**
+ * Fournisseur par défaut pour les achats faits en personne (sans fournisseur précis).
+ * Créé automatiquement la première fois ; on ne le relit pas (les règles refusent la
+ * lecture d'un document inexistant), on s'appuie sur la liste déjà chargée.
+ */
+export async function ensureStoreSupplier(uid: string, suppliers: Supplier[]): Promise<Supplier> {
+  const supplierId = `sup_magasin_${uid}`.slice(0, 128);
+  const found = suppliers.find((sup) => sup.id === supplierId);
+  if (found) return found;
+  try {
+    await setDoc(doc(db, 'suppliers', supplierId), {
+      ownerId: uid,
+      name: STORE_SUPPLIER_NAME,
+      contactName: '',
+      email: '',
+      phone: '',
+      leadTimeDays: 0,
+      notes: 'Créé automatiquement pour les achats faits en personne.',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `suppliers/${supplierId}`);
+  }
+  return { id: supplierId, ownerId: uid, name: STORE_SUPPLIER_NAME } as Supplier;
+}
+
 export async function updateSupplier(supplierId: string, input: SupplierInput): Promise<void> {
   const path = `suppliers/${supplierId}`;
   try {

@@ -25,6 +25,7 @@ import {
   createPurchaseOrder,
   createSupplier,
   deleteSupplier,
+  ensureStoreSupplier,
   getPurchaseItems,
   receivePurchaseOrder,
   updateSupplier,
@@ -70,7 +71,7 @@ export function PurchasesView({
   // New Purchase Order modal
   const [poModalOpen, setPoModalOpen] = useState(false);
   const [selectedSupplierId, setSelectedSupplierId] = useState('');
-  const [poStatus, setPoStatus] = useState<'ordered' | 'received'>('ordered');
+  const [poStatus, setPoStatus] = useState<'ordered' | 'received'>('received');
   const [poNotes, setPoNotes] = useState('');
   const [cartLines, setCartLines] = useState<PurchaseCartLine[]>([]);
   const [bookSearch, setBookSearch] = useState('');
@@ -96,15 +97,21 @@ export function PurchasesView({
   if (preselectedRestockBook && preselectedRestockBook.id !== lastPreselectedId) {
     setLastPreselectedId(preselectedRestockBook.id);
     setSubTab('orders');
-    setSelectedSupplierId(suppliers[0]?.id || '');
-    setPoStatus('ordered');
+    setSelectedSupplierId('');
+    setPoStatus('received');
     setPoNotes('');
     setCartLines([
       {
         bookId: preselectedRestockBook.id,
         bookTitle: preselectedRestockBook.title,
         isbn: preselectedRestockBook.isbn,
-        quantity: Math.max(5, preselectedRestockBook.minStock * 2 - preselectedRestockBook.stockQty),
+        quantity: (() => {
+          const need = Math.max(5, preselectedRestockBook.minStock * 2 - preselectedRestockBook.stockQty);
+          const n = preselectedRestockBook.unitsPerPack && preselectedRestockBook.unitsPerPack > 1
+            ? preselectedRestockBook.unitsPerPack
+            : 1;
+          return Math.ceil(need / n) * n;
+        })(),
         unitCost: preselectedRestockBook.purchasePrice,
       },
     ]);
@@ -116,8 +123,8 @@ export function PurchasesView({
   if (openCreatePurchaseSignal !== lastSignal) {
     setLastSignal(openCreatePurchaseSignal);
     setSubTab('orders');
-    setSelectedSupplierId(suppliers[0]?.id || '');
-    setPoStatus('ordered');
+    setSelectedSupplierId('');
+    setPoStatus('received');
     setPoNotes('');
     setCartLines([]);
     setPoError(null);
@@ -146,12 +153,22 @@ export function PurchasesView({
     [cartLines]
   );
 
+  function packSize(bookId: string): number {
+    const n = books.find((b) => b.id === bookId)?.unitsPerPack;
+    return n && n > 1 ? n : 1;
+  }
+
+  function packName(bookId: string): string {
+    return (books.find((b) => b.id === bookId)?.packLabel || 'Carton').toLowerCase();
+  }
+
   function addBookToPurchaseCart(book: Book) {
+    const step = book.unitsPerPack && book.unitsPerPack > 1 ? book.unitsPerPack : 5;
     setCartLines((prev) => {
       const idx = prev.findIndex((l) => l.bookId === book.id);
       if (idx >= 0) {
         const copy = [...prev];
-        copy[idx] = { ...copy[idx], quantity: copy[idx].quantity + 5 };
+        copy[idx] = { ...copy[idx], quantity: copy[idx].quantity + step };
         return copy;
       }
       return [
@@ -160,7 +177,7 @@ export function PurchasesView({
           bookId: book.id,
           bookTitle: book.title,
           isbn: book.isbn,
-          quantity: 5,
+          quantity: step,
           unitCost: book.purchasePrice,
         },
       ];
@@ -176,19 +193,17 @@ export function PurchasesView({
   async function handleCreatePurchaseOrder(e: React.FormEvent) {
     e.preventDefault();
     setPoError(null);
-    const supplier = suppliers.find((s) => s.id === selectedSupplierId);
-    if (!supplier) {
-      setPoError('Veuillez sélectionner ou créer un fournisseur.');
-      return;
-    }
     if (cartLines.length === 0) {
-      setPoError('Ajoutez au moins un article au bon d’achat.');
+      setPoError('Ajoutez au moins un article à l’entrée de stock.');
       return;
     }
 
     setSavingPo(true);
     try {
-      await createPurchaseOrder(uid, supplier, cartLines, poStatus, poNotes);
+      const supplier =
+        suppliers.find((s) => s.id === selectedSupplierId) ??
+        (await ensureStoreSupplier(uid, suppliers));
+      await createPurchaseOrder(uid, supplier, cartLines, 'received', poNotes);
       closePoModal();
     } catch (err) {
       setPoError(err instanceof Error ? err.message : 'Erreur lors de la création.');
@@ -266,10 +281,10 @@ export function PurchasesView({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
-            Achats &amp; Fournisseurs
+            Achats &amp; Entrées de stock
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Commandez vos réassorts et réceptionnez les livraisons directement en stock.
+            Enregistrez ce que vous avez acheté : le stock augmente tout de suite.
           </p>
         </div>
 
@@ -284,7 +299,7 @@ export function PurchasesView({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Bons d&apos;achat ({purchases.length})
+              Historique des achats ({purchases.length})
             </button>
             <button
               type="button"
@@ -295,7 +310,7 @@ export function PurchasesView({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Fournisseurs ({suppliers.length})
+              Fournisseurs facultatifs ({suppliers.length})
             </button>
           </div>
 
@@ -303,8 +318,8 @@ export function PurchasesView({
             <button
               type="button"
               onClick={() => {
-                setSelectedSupplierId(suppliers[0]?.id || '');
-                setPoStatus('ordered');
+                setSelectedSupplierId('');
+                setPoStatus('received');
                 setPoNotes('');
                 setCartLines([]);
                 setPoError(null);
@@ -313,7 +328,7 @@ export function PurchasesView({
               className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Nouvel achat</span>
+              <span>Entrée de stock</span>
             </button>
           ) : (
             <button
@@ -368,20 +383,20 @@ export function PurchasesView({
               </div>
             ) : filteredPurchases.length === 0 ? (
               <div className="p-10 text-center">
-                <p className="text-sm font-medium text-slate-900">Aucun bon d&apos;achat</p>
+                <p className="text-sm font-medium text-slate-900">Aucun achat enregistré</p>
                 <p className="text-xs text-slate-500 mt-1 mb-4">
-                  Créez un bon d&apos;achat fournisseur pour réapprovisionner vos rayons.
+                  Enregistrez un achat pour augmenter le stock de vos rayons.
                 </p>
                 <button
                   type="button"
                   onClick={() => {
-                    setSelectedSupplierId(suppliers[0]?.id || '');
+                    setSelectedSupplierId('');
                     setPoModalOpen(true);
                   }}
                   className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Créer un bon d&apos;achat</span>
+                  <span>Entrée de stock</span>
                 </button>
               </div>
             ) : (
@@ -572,7 +587,7 @@ export function PurchasesView({
               <div className="flex items-center gap-2">
                 <Truck className="w-4 h-4 text-blue-700" />
                 <h2 className="text-base font-semibold text-slate-900">
-                  Nouveau bon d&apos;achat fournisseur
+                  Entrée de stock (achat en magasin)
                 </h2>
               </div>
               <button
@@ -594,7 +609,7 @@ export function PurchasesView({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-medium text-slate-700">Fournisseur *</label>
+                    <label className="text-xs font-medium text-slate-700">Acheté chez (facultatif)</label>
                     <button
                       type="button"
                       onClick={() => {
@@ -609,12 +624,11 @@ export function PurchasesView({
                     </button>
                   </div>
                   <select
-                    required
                     value={selectedSupplierId}
                     onChange={(e) => setSelectedSupplierId(e.target.value)}
                     className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-700"
                   >
-                    <option value="">Sélectionner un fournisseur…</option>
+                    <option value="">Achat en magasin (sans fournisseur)</option>
                     {suppliers.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name}
@@ -623,18 +637,10 @@ export function PurchasesView({
                   </select>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Statut initial
-                  </label>
-                  <select
-                    value={poStatus}
-                    onChange={(e) => setPoStatus(e.target.value as 'ordered' | 'received')}
-                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-700"
-                  >
-                    <option value="ordered">Commande en attente de livraison</option>
-                    <option value="received">Déjà reçue (mettre à jour le stock)</option>
-                  </select>
+                <div className="flex items-end">
+                  <p className="text-xs text-slate-500 pb-2">
+                    Le stock augmente dès l&apos;enregistrement.
+                  </p>
                 </div>
               </div>
 
@@ -649,7 +655,7 @@ export function PurchasesView({
                     type="text"
                     value={bookSearch}
                     onChange={(e) => setBookSearch(e.target.value)}
-                    placeholder="Rechercher un cahier, stylo, livre ou code à commander…"
+                    placeholder="Rechercher un cahier, stylo, livre ou code acheté…"
                     className="w-full pl-9 pr-3 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-700"
                   />
                 </div>
@@ -693,6 +699,7 @@ export function PurchasesView({
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
                         <th className="py-2 px-3">Article</th>
+                        <th className="py-2 px-3 w-24">Cartons</th>
                         <th className="py-2 px-3 w-24">Quantité</th>
                         <th className="py-2 px-3 w-28">Coût unit. (DH)</th>
                         <th className="py-2 px-3 text-right">Sous-total</th>
@@ -707,6 +714,31 @@ export function PurchasesView({
                               {line.bookTitle}
                             </p>
                             <p className="font-mono text-[11px] text-slate-500">{line.isbn}</p>
+                          </td>
+                          <td className="py-2 px-3">
+                            {packSize(line.bookId) > 1 ? (
+                              <div>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  step="1"
+                                  value={Math.floor(line.quantity / packSize(line.bookId))}
+                                  onChange={(e) => {
+                                    const n = Math.max(1, parseInt(e.target.value, 10) || 1);
+                                    const size = packSize(line.bookId);
+                                    setCartLines((prev) =>
+                                      prev.map((l, i) => (i === idx ? { ...l, quantity: n * size } : l))
+                                    );
+                                  }}
+                                  className="w-20 px-2 py-1 font-mono tabular-nums bg-slate-50 border border-slate-200 rounded"
+                                />
+                                <p className="text-[10px] text-slate-500 mt-0.5">
+                                  {packName(line.bookId)} de {packSize(line.bookId)}
+                                </p>
+                              </div>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
                           </td>
                           <td className="py-2 px-3">
                             <input
@@ -761,21 +793,21 @@ export function PurchasesView({
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Notes de commande (optionnel)
+                  Remarque (optionnel)
                 </label>
                 <input
                   type="text"
                   maxLength={FIELD_LIMITS.notesMax}
                   value={poNotes}
                   onChange={(e) => setPoNotes(e.target.value)}
-                  placeholder="Référence franco, livraison attendue…"
+                  placeholder="Ex. acheté chez le grossiste du quartier"
                   className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-700"
                 />
               </div>
 
               <div className="pt-4 border-t border-slate-200 flex items-center justify-between gap-4">
                 <div>
-                  <p className="text-xs text-slate-500">Total du bon d&apos;achat</p>
+                  <p className="text-xs text-slate-500">Total payé</p>
                   <p className="text-lg font-bold font-mono tabular-nums text-slate-900">
                     {formatCurrency(cartTotal)}
                   </p>

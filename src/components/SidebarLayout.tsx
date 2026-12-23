@@ -33,7 +33,7 @@ interface SidebarLayoutProps {
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
   { id: 'inventory', label: 'Catalogue & Stock', icon: Library },
-  { id: 'purchases', label: 'Achats & Fournisseurs', icon: Truck },
+  { id: 'purchases', label: 'Achats & Entrées', icon: Truck },
   { id: 'sales', label: 'Ventes & Caisse', icon: ShoppingBag },
   { id: 'movements', label: 'Mouvements de stock', icon: History },
 ];

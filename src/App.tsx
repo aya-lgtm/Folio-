@@ -223,7 +223,7 @@ function BookstoreWorkspace() {
     activeTab === 'inventory'
       ? 'Nouvel article'
       : activeTab === 'purchases'
-        ? 'Nouvel achat'
+        ? 'Entrée de stock'
         : 'Nouvelle vente';
 
   if (!authReady) {

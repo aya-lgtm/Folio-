@@ -324,7 +324,7 @@ export function DashboardView({
                       onClick={() => onQuickRestock(book)}
                       className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-md transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      Commander
+                      Réapprovisionner
                     </button>
                   </div>
                 </div>
@@ -662,7 +662,7 @@ export function DashboardView({
                       onClick={() => onQuickRestock(book)}
                       className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-md transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      Commander
+                      Réapprovisionner
                     </button>
                   </div>
                 </div>

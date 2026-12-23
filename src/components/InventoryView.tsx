@@ -569,7 +569,7 @@ export function InventoryView({
                           <button
                             type="button"
                             onClick={() => onQuickRestock(book)}
-                            title="Commander au fournisseur"
+                            title="Réapprovisionner (entrée de stock)"
                             className="p-1.5 text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-md cursor-pointer"
                           >
                             <Truck className="w-4 h-4" />
